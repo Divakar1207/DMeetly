@@ -1,0 +1,19 @@
+api_key: ${LIVEKIT_API_KEY}
+api_secret: ${LIVEKIT_API_SECRET}
+ws_url: ws://livekit:7880
+
+redis:
+  address: redis:6379
+  password: ${REDIS_PASSWORD}
+  db: 0
+
+s3:
+  access_key: ${MINIO_ROOT_USER}
+  secret: ${MINIO_ROOT_PASSWORD}
+  bucket: ${MINIO_BUCKET}
+  endpoint: http://minio:9000
+  force_path_style: true
+
+logging:
+  level: info
+  json: true

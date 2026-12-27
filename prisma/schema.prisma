@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  HOST
+  PARTICIPANT
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+enum ParticipantRole {
+  HOST
+  PARTICIPANT
+  GUEST
+}
+
+enum AdmissionStatus {
+  WAITING
+  ADMITTED
+  REJECTED
+  LEFT
+  REMOVED
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM
+}
+
+enum RecordingStatus {
+  STARTING
+  RECORDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  DELETED
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique @db.VarChar(255)
+  passwordHash        String    @map("password_hash") @db.VarChar(255)
+  fullName            String    @map("full_name") @db.VarChar(120)
+  jobTitle            String?   @map("job_title") @db.VarChar(120)
+  avatarUrl           String?   @map("avatar_url") @db.VarChar(512)
+  role                UserRole  @default(HOST)
+  status              AccountStatus @default(ACTIVE)
+  resetTokenHash      String?   @map("reset_token_hash") @db.VarChar(128)
+  resetTokenExpiresAt DateTime? @map("reset_token_expires_at") @db.Timestamptz(6)
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  refreshTokens       RefreshToken[]
+  hostedMeetings      Meeting[]            @relation("HostedMeetings")
+  participations      MeetingParticipant[]
+  sentInvitations     MeetingInvitation[]  @relation("InvitedBy")
+  messages            Message[]
+  startedRecordings   Recording[]          @relation("RecordingStartedBy")
+  events              MeetingEvent[]       @relation("EventActor")
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(128)
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  userAgent    String?   @map("user_agent") @db.VarChar(255)
+  ipAddress    String?   @map("ip_address") @db.VarChar(64)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Meeting {
+  id                 String        @id @default(uuid()) @db.Uuid
+  meetingCode        String        @unique @map("meeting_code") @db.VarChar(32)
+  roomName           String        @unique @map("room_name") @db.VarChar(128)
+  title              String        @db.VarChar(200)
+  description        String?       @db.Text
+  hostId             String        @map("host_id") @db.Uuid
+  status             MeetingStatus @default(SCHEDULED)
+  maxParticipants    Int           @default(10) @map("max_participants")
+  allowGuests        Boolean       @default(true) @map("allow_guests")
+  waitingRoomEnabled Boolean       @default(false) @map("waiting_room_enabled")
+  isRecordingActive  Boolean       @default(false) @map("is_recording_active")
+  scheduledStartAt   DateTime?     @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt     DateTime?     @map("scheduled_end_at") @db.Timestamptz(6)
+  startedAt          DateTime?     @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?     @map("ended_at") @db.Timestamptz(6)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  host               User                 @relation("HostedMeetings", fields: [hostId], references: [id], onDelete: Restrict)
+  participants       MeetingParticipant[]
+  invitations        MeetingInvitation[]
+  messages           Message[]
+  recordings         Recording[]
+  events             MeetingEvent[]
+
+  @@index([hostId, status])
+  @@index([scheduledStartAt])
+  @@map("meetings")
+}
+
+model MeetingParticipant {
+  id              String          @id @default(uuid()) @db.Uuid
+  meetingId       String          @map("meeting_id") @db.Uuid
+  userId          String?         @map("user_id") @db.Uuid
+  guestName       String?         @map("guest_name") @db.VarChar(120)
+  identityKey     String          @map("identity_key") @db.VarChar(128)
+  role            ParticipantRole @default(PARTICIPANT)
+  admissionStatus AdmissionStatus @default(WAITING) @map("admission_status")
+  isMutedByHost   Boolean         @default(false) @map("is_muted_by_host")
+  joinedAt        DateTime?       @map("joined_at") @db.Timestamptz(6)
+  leftAt          DateTime?       @map("left_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  meeting         Meeting         @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages        Message[]
+
+  @@unique([meetingId, identityKey])
+  @@index([meetingId, admissionStatus])
+  @@index([userId])
+  @@map("meeting_participants")
+}
+
+model MeetingInvitation {
+  id              String    @id @default(uuid()) @db.Uuid
+  meetingId       String    @map("meeting_id") @db.Uuid
+  inviteeEmail    String?   @map("invitee_email") @db.VarChar(255)
+  inviteTokenHash String    @unique @map("invite_token_hash") @db.VarChar(128)
+  invitedById     String    @map("invited_by_id") @db.Uuid
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt      DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  meeting         Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  invitedBy       User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([expiresAt])
+  @@map("meeting_invitations")
+}
+
+model Message {
+  id                  String      @id @default(uuid()) @db.Uuid
+  meetingId           String      @map("meeting_id") @db.Uuid
+  senderParticipantId String?     @map("sender_participant_id") @db.Uuid
+  senderUserId        String?     @map("sender_user_id") @db.Uuid
+  senderName          String      @map("sender_name") @db.VarChar(120)
+  content             String      @db.Text
+  messageType         MessageType @default(TEXT) @map("message_type")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  meeting             Meeting             @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  senderParticipant   MeetingParticipant? @relation(fields: [senderParticipantId], references: [id], onDelete: SetNull)
+  senderUser          User?               @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, createdAt])
+  @@map("messages")
+}
+
+model Recording {
+  id              String          @id @default(uuid()) @db.Uuid
+  meetingId       String          @map("meeting_id") @db.Uuid
+  startedById     String          @map("started_by_id") @db.Uuid
+  egressId        String?         @unique @map("egress_id") @db.VarChar(128)
+  status          RecordingStatus @default(STARTING)
+  objectKey       String          @unique @map("object_key") @db.VarChar(512)
+  bucketName      String          @map("bucket_name") @db.VarChar(128)
+  mimeType        String          @default("video/mp4") @map("mime_type") @db.VarChar(64)
+  fileSizeBytes   BigInt?         @map("file_size_bytes")
+  durationSeconds Int?            @map("duration_seconds")
+  retentionUntil  DateTime?       @map("retention_until") @db.Timestamptz(6)
+  failureReason   String?         @map("failure_reason") @db.Text
+  startedAt       DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt         DateTime?       @map("ended_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  meeting         Meeting         @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  startedBy       User            @relation("RecordingStartedBy", fields: [startedById], references: [id], onDelete: Restrict)
+
+  @@index([meetingId, status])
+  @@index([retentionUntil])
+  @@map("recordings")
+}
+
+model MeetingEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  meetingId       String?  @map("meeting_id") @db.Uuid
+  actorUserId     String?  @map("actor_user_id") @db.Uuid
+  eventType       String   @map("event_type") @db.VarChar(100)
+  externalEventId String?  @unique @map("external_event_id") @db.VarChar(128)
+  payload         Json     @default("{}")
+  ipAddress       String?  @map("ip_address") @db.VarChar(64)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  meeting         Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  actorUser       User?    @relation("EventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, createdAt])
+  @@index([eventType, createdAt])
+  @@map("meeting_events")
+}

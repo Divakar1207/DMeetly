@@ -1,0 +1,13 @@
+{
+  "users": [],
+  "refreshTokens": [],
+  "meetings": [],
+  "meetingParticipants": [],
+  "meetingInvitations": [],
+  "messages": [],
+  "recordings": [],
+  "meetingEvents": [],
+  "settings": {
+    "recordingRetentionDays": 90
+  }
+}
