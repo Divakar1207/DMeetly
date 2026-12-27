@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Meet",
+  "description": "Self-hosted enterprise video conferencing platform supporting up to 10 participants per room with WebRTC video/audio, screen sharing, real-time chat, and private recording.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": []
+}
